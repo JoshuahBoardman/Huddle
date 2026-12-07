@@ -1,0 +1,30 @@
+{
+  "name": "Huddle",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --env-file=.env ./src/index.ts",
+    "dev": "node --env-file=.env --watch ./src/index.ts",
+    "dev-register": "node --env-file=.env ./src/dev-deploy-commands.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module",
+  "dependencies": {
+    "discord.js": "^14.28.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
