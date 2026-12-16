@@ -1,83 +1,75 @@
 // Require the necessary discord.js classes
-import { Client, Events, GatewayIntentBits, MessageFlags, Collection } from 'discord.js';
+import { Client, Events, GatewayIntentBits, MessageFlags, Collection, SlashCommandBuilder, ChatInputCommandInteraction, AutocompleteInteraction } from 'discord.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Command, LoadedPlugin, CommandContext } from './types.d.ts';
+
+
+//TODO: move to types
+export interface CommandLeaf {
+	run(interaction: ChatInputCommandInteraction, ctx: CommandContext): Promise<void>;
+	autocomplete?(interaction: AutocompleteInteraction, ctx: CommandContext): Promise<void>;
+}
 
 const TOKEN = process.env.DISCORD_TOKEN;
-
-//TODO: Create config reader
-//	- Should grab all core/plugin wide configs as global
-//	- Should be able to add arbitrary config settings so plugins can consume them
-//	- Config should live near plugins folder
-
-//TODO: Define context core/struct (ctx)
-// 	- Calling Context (User, Guild, Channel, etc...)
-//	- Default Services:
-//		- Should contain DB connection
-//		- Should contain a logger
-//		- Should contain Default UI methods.
-//		- Should contain a Discord client escape hatch
-//		- Error handling
-//	- Should contain a Services collection for other plugins to inject their own exported services 
-//		- This would be based on required or optional plugins being pressent in the plugin list.
-
-//TODO: Define plugin struct
-//	-  Name
-//	- Version
-//	- Required Dependencies
-//	- Optional Dependencies
-//	- Provided Services/Functionality
-//	- Commands
-//	- Event Registration 
-//	- Hook Creation (MAYBE?)
-
-//TODO: Plugins should be able to provide db migrations 
-//	- They must be able to setup their own tables 
-//		- Maybe this could be a specificly named file in the same folder as the index.
-
-// TODO: Build Plugin collector 
-//	- Create Command registery 
-//	- SQL migrations
-//	- Service/Hook/PLugin exposure for plugins that declare things other plugins call
-
-//TODO: Build Context (ctx) builder/injector
-
-//TODO: Define Event/Hook/Lifecycle Management (calling commands based on hooks)
-// - Likely should support default lifecycles options
-// - Plugins should be able to register their own hooks that other plugins can listen for
-// 		- You must require the plugin that owns the hook
-
 // Create a new client instance
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
+const plugins: Collection<string, LoadedPlugin> = new Collection();
+const commands = new Collection<string, {
+	data: SlashCommandBuilder;           // for registration
+	routes: Collection<string, CommandLeaf>;    // "ping" or "reminder/add" → leaf
+}>();
 
-//TODO: Think about weather or not this should just be a seeprate context object??? 
-client.commands = new Collection();
 
-const foldersPath = path.join(import.meta.dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
 
-for (const folder of commandFolders) {
-	const commandsPath = path.join(foldersPath, folder);
-	const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.ts'));
-	for (const file of commandFiles) {
-		const filePath = path.join(commandsPath, file);
+const folderPath = path.join(import.meta.dirname, '../plugins');
+const pluginFolders = fs.readdirSync(folderPath);
 
-		const { default: command } = await import(pathToFileURL(filePath).href);
+for (const folder of pluginFolders) {
+	const pluginPath = path.join(folderPath, folder);
+	const pluginIndex = fs.readdirSync(pluginPath).filter((file) => file === 'index.ts')[0];
 
-		// Set a new item in the Collection with the key as the command name and the value as the exported module
-		if ('data' in command && 'execute' in command) {
-			client.commands.set(command.data.name, command);
-		} else {
-			console.log(`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`);
+	if (!pluginIndex) continue;
+
+
+	const indexPath = path.join(pluginPath, pluginIndex);
+	const { plugin } = (await import(pathToFileURL(indexPath).href)) as { plugin: LoadedPlugin };
+
+	console.log(plugin.name);
+	//TODO: We need to map the plugin SDK type (which contains optional fields) to the non optional core version.
+	plugins.set(plugin.name, plugin);
+	//TODO: Add plugin loading checks
+}
+
+//TODO: Will need to update to handle nested sub commands and options
+for (const key of Object.keys(plugins)) {
+	const plugin = plugins.get(key);
+	if (!plugin) continue;
+
+	const topLevelCommand = {
+		data: new SlashCommandBuilder(),
+		routes: new Collection()
+	}
+
+	topLevelCommand.data.setName(plugin.name);
+	topLevelCommand.data.setDescription(plugin.description);
+
+	for (const command of plugin.commands) {
+		topLevelCommand.data.addSubcommand((sub) => {
+			command.data(sub);
+			topLevelCommand.routes.set(sub.name, command.execute)
+			return sub
 		}
+		);
 	}
 }
 
+
 client.on(Events.InteractionCreate, async (interaction) => {
 	if (!interaction.isChatInputCommand()) return;
-	const command = interaction.client.commands.get(interaction.commandName);
+	const command = commands.get(interaction.commandName);
 
 	if (!command) {
 		console.error(`No command matching ${interaction.commandName} was found.`);
