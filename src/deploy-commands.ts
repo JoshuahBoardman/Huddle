@@ -1,35 +1,45 @@
-import { REST, Routes, type RESTPutAPIApplicationGuildCommandsResult } from 'discord.js';
+import { REST, Routes, type RESTPutAPIApplicationGuildCommandsResult, Collection, SlashCommandBuilder } from 'discord.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { LoadedPlugin } from './types.js';
 
 const TOKEN = process.env.DISCORD_TOKEN || "";
 const CLIENT_ID = process.env.CLIENT_ID || "";
 const GUILD_ID = process.env.GUILD_ID || "";
 
-//console.log(`${TOKEN}, ${CLIENT_ID}, ${GUILD_ID}`);
 
-//TODO: Might be able to do this based of another method that gathers all the commands
+//TODO: Integrate this into the startup process
+//	- Build a hash from command list JSON
+//	- Load and compare in a file or DB
 
 const commands = [];
-// Grab all the command folders from the commands directory you created earlier
-const foldersPath = path.join(import.meta.dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
 
-for (const folder of commandFolders) {
-	// Grab all the command files from the commands directory you created earlier
-	const commandsPath = path.join(foldersPath, folder);
-	const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.js'));
-	// Grab the SlashCommandBuilder#toJSON() output of each command's data for deployment
-	for (const file of commandFiles) {
-		const filePath = path.join(commandsPath, file);
-		const command = await import(pathToFileURL(filePath).href);
-		if ('data' in command && 'execute' in command) {
-			commands.push(command.data.toJSON());
-		} else {
-			console.log(`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`);
-		}
+
+const folderPath = path.join(import.meta.dirname, '../plugins');
+const pluginFolders = fs.readdirSync(folderPath);
+
+for (const folder of pluginFolders) {
+	const pluginPath = path.join(folderPath, folder);
+	const pluginIndex = fs.readdirSync(pluginPath).filter((file) => file === 'index.ts')[0];
+
+	if (!pluginIndex) continue;
+
+
+	const indexPath = path.join(pluginPath, pluginIndex);
+	const { plugin } = (await import(pathToFileURL(indexPath).href)) as { plugin: LoadedPlugin };
+
+	//TODO: Add some additional checks to make sure the data shapes are correct 
+	const topLevelCommand = new SlashCommandBuilder();
+
+	topLevelCommand.setName(plugin.name);
+	topLevelCommand.setDescription(plugin.description);
+
+	for (const command of plugin.commands) {
+		topLevelCommand.addSubcommand(command.data);
 	}
+
+	commands.push(topLevelCommand.toJSON());
 }
 
 // Construct and prepare an instance of the REST module

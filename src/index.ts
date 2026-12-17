@@ -8,7 +8,7 @@ import type { Command, LoadedPlugin, CommandContext } from './types.d.ts';
 
 //TODO: move to types
 export interface CommandLeaf {
-	run(interaction: ChatInputCommandInteraction, ctx: CommandContext): Promise<void>;
+	run(interaction: ChatInputCommandInteraction/*, ctx: CommandContext*/): Promise<void>;
 	autocomplete?(interaction: AutocompleteInteraction, ctx: CommandContext): Promise<void>;
 }
 
@@ -37,20 +37,20 @@ for (const folder of pluginFolders) {
 	const indexPath = path.join(pluginPath, pluginIndex);
 	const { plugin } = (await import(pathToFileURL(indexPath).href)) as { plugin: LoadedPlugin };
 
-	console.log(plugin.name);
+	//	console.log(plugin.name);
 	//TODO: We need to map the plugin SDK type (which contains optional fields) to the non optional core version.
 	plugins.set(plugin.name, plugin);
 	//TODO: Add plugin loading checks
 }
 
 //TODO: Will need to update to handle nested sub commands and options
-for (const key of Object.keys(plugins)) {
-	const plugin = plugins.get(key);
+for (const [_, plugin] of plugins) {
+
 	if (!plugin) continue;
 
 	const topLevelCommand = {
 		data: new SlashCommandBuilder(),
-		routes: new Collection()
+		routes: new Collection<string, CommandLeaf>()
 	}
 
 	topLevelCommand.data.setName(plugin.name);
@@ -59,14 +59,16 @@ for (const key of Object.keys(plugins)) {
 	for (const command of plugin.commands) {
 		topLevelCommand.data.addSubcommand((sub) => {
 			command.data(sub);
-			topLevelCommand.routes.set(sub.name, command.execute)
+
+			const leaf = { run: command.run }
+			topLevelCommand.routes.set(sub.name, leaf)
 			return sub
-		}
-		);
+		});
 	}
+	commands.set(plugin.name, topLevelCommand);
 }
 
-
+//NOTE: Event routing/handling
 client.on(Events.InteractionCreate, async (interaction) => {
 	if (!interaction.isChatInputCommand()) return;
 	const command = commands.get(interaction.commandName);
@@ -76,8 +78,18 @@ client.on(Events.InteractionCreate, async (interaction) => {
 		return;
 	}
 
+	console.log(interaction.commandName);
+
+	const subcommandName = interaction.options.getSubcommand();
+	const subcommand = command.routes.get(subcommandName);
+	if (!subcommand) {
+		console.error(`No subcommand matching ${subcommandName} was found for ${interaction.commandName}`);
+		return;
+	}
+
 	try {
-		await command.execute(interaction);
+		await subcommand.run(interaction,);
+
 	} catch (error) {
 		console.error(error);
 		if (interaction.replied || interaction.deferred) {
@@ -98,7 +110,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 // The distinction between `client: Client<boolean>` and `readyClient: Client<true>` is important for TypeScript developers.
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, (readyClient) => {
-	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
+	console.log(`Ready! Logged in as ${readyClient.user.tag} `);
 });
 
 //TODO: Create a block of points where the plugins can hook into the discord cycle 

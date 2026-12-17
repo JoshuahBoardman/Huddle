@@ -19,7 +19,6 @@ export const plugin: Plugin = {
 	emits: [],
 	commands: [
 		{
-			name: ping
 			data: (sub) => sub.setName('ping').setDescription('Replies with pong'),
 			run: async (interaction, ctx) => {
 				await interaction.reply('Pong!');
